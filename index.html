@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Pedidos Cloud - Aceite</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        body { font-family: Arial, sans-serif; margin: 0; padding: 15px; background-color: #f4f6f9; color: #333; }
+        .container { width: 100%; max-width: 650px; margin: 0 auto 30px auto; background: white; padding: 20px; box-sizing: border-box; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        h2 { color: #0056b3; margin-top: 0; text-align: center; border-bottom: 2px solid #0056b3; padding-bottom: 10px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; font-size: 14px; }
+        input { width: 100%; padding: 10px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 4px; font-size: 16px; }
+        input:disabled { background-color: #e9ecef; color: #495057; cursor: not-allowed; }
+        .search-box { background-color: #e9ecef; padding: 15px; border-radius: 6px; margin-bottom: 20px; border: 1px solid #ced4da; }
+        .search-grid { display: flex; gap: 10px; }
+        .btn-search { background-color: #6c757d; color: white; padding: 0 20px; border: none; border-radius: 4px; font-weight: bold; cursor: pointer; font-size: 15px; }
+        .btn-search:hover { background-color: #5a6268; }
+        .modo-edicion { background-color: #fff3cd; border: 1px solid #ffeeba; padding: 10px; border-radius: 4px; margin-bottom: 15px; text-align: center; font-weight: bold; color: #856404; display: none; }
+        .producto-row { background: #f9f9f9; padding: 15px; border: 1px solid #ddd; border-radius: 4px; margin-bottom: 12px; position: relative; }
+        .producto-layout { display: flex; align-items: flex-end; gap: 10px; }
+        .producto-grid { display: grid; grid-template-columns: 1fr 2fr 1.5fr; gap: 10px; flex-grow: 1; }
+        .subtotal-text { text-align: right; font-size: 14px; color: #555; font-weight: bold; margin-top: 5px; }
+        .btn-add { background-color: #007bff; color: white; width: 100%; margin-top: 10px; padding: 10px; border: none; border-radius: 4px; font-size: 15px; font-weight: bold; cursor: pointer; }
+        .btn-add:hover { background-color: #0056b3; }
+        .btn-delete-row { background-color: #dc3545; color: white; padding: 11px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 14px; }
+        .btn-delete-row:hover { background-color: #bd2130; }
+        .botones-container { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 25px; }
+        .btn-submit { padding: 14px; color: white; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; font-weight: bold; }
+        #btn-guardar-cloud { background-color: #28a745; }
+        #btn-descargar-pdf { background-color: #17a2b8; }
+        .cargando-folio { background-color: #fff3cd !important; color: #856404 !important; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>Registro de Pedido (Cloud)</h2>
+        
+        <div class="search-box">
+            <label for="input-buscar">Buscar pedido para modificar / corregir:</label>
+            <div class="search-grid">
+                <input type="text" id="input-buscar" placeholder="Ejemplo: 001">
+                <button type="button" class="btn-search" onclick="buscarPedidoPorNumero()">Buscar</button>
+            </div>
+        </div>
+
+        <div id="banner-edicion" class="modo-edicion">
+            Modo Edición Activo (Modificando Pedido Existente) 
+            <button type="button" style="margin-left:10px; padding:2px 8px; cursor:pointer;" onclick="cancelarModificacion()">Cancelar</button>
+        </div>
+
+        <form id="form-pedido">
+            <div class="form-group">
+                <label for="input-cliente">Cliente:</label>
+                <input type="text" id="input-cliente" placeholder="Nombre del cliente" required>
+            </div>
+            <div class="form-group">
+                <label for="input-transportista">Transportista / Chofer:</label>
+                <input type="text" id="input-transportista" placeholder="Nombre del transportista">
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
+                <div class="form-group">
+                    <label for="input-doc">N° Pedido:</label>
+                    <input type="text" id="input-doc" class="cargando-folio" value="Cargando..." disabled>
+                </div>
+                <div class="form-group">
+                    <label for="input-fecha">Fecha:</label>
+                    <input type="date" id="input-fecha" required>
+                </div>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #ccc; margin: 20px 0;">
+            <div id="lista-productos"></div>
+            <button type="button" class="btn-add" onclick="agregarFila()">+ Agregar tabla</button>
+
+            <div style="text-align: right; font-size: 19px; font-weight: bold; margin-top: 20px; color: #0056b3;">
+                Total General: $<span id="total-formulario">0.00</span>
+            </div>
+            
+            <div class="botones-container">
+                <button type="button" class="btn-submit" id="btn-descargar-pdf" onclick="ejecutarDescargaPDF()">Descargar PDF</button>
+                <button type="button" class="btn-submit" id="btn-guardar-cloud" onclick="procesarGuardadoCloud()" disabled>Sincronizando...</button>
+            </div>
+        </form>
+    </div>
+
+    <script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyBfTo7ZM8pd1R5o-YKupAToa6X-da-knw4",
+            authDomain: "sistema-pedidos-24872.firebaseapp.com",
+            projectId: "sistema-pedidos-24872",
+            storageBucket: "sistema-pedidos-24872.firebasestorage.app",
+            messagingSenderId: "369808233819",
+            appId: "1:369808233819:web:3b803de37fd77b914f367e"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        let idFilaGlobal = 0, proximoNumeroPedidoNumerico = 1, esModoEdicion = false, idDocumentoFirebaseAEditar = null;
+
+        window.onload = function() {
+            document.getElementById('input-fecha').value = new Date().toISOString().split('T')[0];
+            obtenerProximoNumeroPedidoCloud();
+            agregarFila("", "", ""); agregarFila("", "", "");
+        };
+
+        async function obtenerProximoNumeroPedidoCloud() {
+            if (esModoEdicion) return;
+            try {
+                const snapshot = await db.collection("pedidos").orderBy("numeroPedido", "desc").limit(1).get();
+                proximoNumeroPedidoNumerico = !snapshot.empty ? parseInt(snapshot.docs[0].data().numeroPedido) + 1 : 1;
+                document.getElementById('input-doc').value = String(proximoNumeroPedidoNumerico).padStart(3, '0');
+                document.getElementById('input-doc').classList.remove('cargando-folio');
+                document.getElementById('btn-guardar-cloud').disabled = false;
+                document.getElementById('btn-guardar-cloud').innerText = "Guardar en Base de Datos";
+            } catch (e) { document.getElementById('input-doc').value = "001"; }
+        }
+
+        function agregarFila(c="", d="", p="") {
+            idFilaGlobal++;
+            const div = document.createElement('div'); div.className = 'producto-row'; div.id = `fila-container-${idFilaGlobal}`;
+            div.innerHTML = `
+                <div class="producto-layout"><div class="producto-grid">
+                    <div><label style="font-size:11px; color:#666;">Litros</label><input type="number" class="clase-cant" step="0.1" value="${c}" oninput="calcularTotales()"></div>
+                    <div><label style="font-size:11px; color:#666;">Descripción</label><input type="text" class="clase-desc" value="${d}" placeholder="Nombre"></div>
+                    <div><label style="font-size:11px; color:#666;">P. Unitario</label><input type="number" class="clase-prec" step="0.01" value="${p}" oninput="calcularTotales()"></div>
+                </div><button type="button" class="btn-delete-row" onclick="eliminarFilaEspecifica(${idFilaGlobal})">✕</button></div>
+                <div class="subtotal-text">Importe: $<span class="clase-sub">0.00</span></div>`;
+            document.getElementById('lista-productos').appendChild(div);
+            calcularTotales();
+        }
+
+        // ==========================================================================
+        // ALERTA DE CONFIRMACIÓN RESTAURADA (REQUERIMIENTO DEL PROFESOR)
+        // ==========================================================================
+        function eliminarFilaEspecifica(id) {
+            const totalFilasActivas = document.querySelectorAll('.producto-row').length;
+            if (totalFilasActivas > 1) {
+                // Cuadro de diálogo de confirmación nativo
+                const confirmarEliminacion = confirm("¿Estás seguro de que deseas eliminar este producto/tabla?");
+                if (confirmarEliminacion) {
+                    document.getElementById(`fila-container-${id}`).remove(); 
+                    calcularTotales(); 
+                }
+            } else {
+                alert("Debes mantener al menos un producto.");
+            }
+        }
+
+        function calcularTotales() {
+            let tg = 0;
+            document.querySelectorAll('.producto-row').forEach(f => {
+                const c = parseFloat(f.querySelector('.clase-cant').value) || 0, p = parseFloat(f.querySelector('.clase-prec').value) || 0;
+                f.querySelector('.clase-sub').innerText = (c * p).toFixed(2); tg += (c * p);
+            });
+            document.getElementById('total-formulario').innerText = tg.toFixed(2);
+        }
+
+        function obtenerArregloProductosActuales() {
+            const l = [];
+            document.querySelectorAll('.producto-row').forEach(f => {
+                const c = parseFloat(f.querySelector('.clase-cant').value) || 0, p = parseFloat(f.querySelector('.clase-prec').value) || 0, d = f.querySelector('.clase-desc').value.trim();
+                if(c > 0 || d !== "") l.push({ litros: c, descripcion: d || "Sin descripción", precioUnitario: p, importe: c * p });
+            });
+            return l;
+        }
+
+        function ejecutarDescargaPDF() {
+            const numeroPedido = document.getElementById('input-doc').value;
+            const cliente = document.getElementById('input-cliente').value.trim() || "General";
+            const transportista = document.getElementById('input-transportista').value.trim() || "No especificado";
+            const f = document.getElementById('input-fecha').value;
+            const fechaFormateada = f ? f.split('-').reverse().join('/') : "";
+            const totalG = document.getElementById('total-formulario').innerText;
+
+            let filasHTML = "";
+            obtenerArregloProductosActuales().forEach(p => {
+                filasHTML += `<tr><td style="border:1px solid black; padding:10px;">${p.litros}</td><td style="border:1px solid black; padding:10px;">${p.descripcion}</td><td style="border:1px solid black; padding:10px;">$${p.precioUnitario.toFixed(2)}</td><td style="border:1px solid black; padding:10px; text-align:right;">$${p.importe.toFixed(2)}</td></tr>`;
+            });
+
+            const ventana = window.open('', '_blank', 'width=800,height=900');
+            ventana.document.write(`
+                <!DOCTYPE html><html><head><title>Impresión</title><script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>
+                <style>body{font-family:Arial; padding:20px;} #boleta{width:100%; max-width:700px; margin:0 auto;} .empresa-info{text-align:center; margin-bottom:30px;} .cliente-info{width:100%; margin-bottom:25px; border-collapse:collapse;} .cliente-info td{padding:8px 0;} .linea{border-bottom:1px solid black;} .tabla{width:100%; border-collapse:collapse; margin-top:15px;} .tabla th{background:#f2f2f2; border:1px solid black; padding:10px; text-align:left;}</style></head>
+                <body><div id="boleta">
+                    <div class="empresa-info"><h3 style="margin:0; font-size:22px;">Nombre de la empresa</h3><p style="margin:5px 0 0 0;">Direccion:</p><p style="margin:0;">Telefono:</p></div>
+                    <table class="cliente-info">
+                        <tr><td style="width:18%;">Cliente:</td><td class="linea" style="font-weight:bold;">${cliente}</td></tr>
+                        <tr><td>Transportista:</td><td class="linea">${transportista}</td></tr>
+                        <tr><td>Pedido:</td><td><table style="width:100%; border-collapse:collapse;"><tr><td style="width:35%; font-weight:bold;" class="linea">${numeroPedido}</td><td style="width:15%; text-align:center;">Fecha:</td><td style="width:50%;" class="linea">${fechaFormateada}</td></tr></table></td></tr>
+                    </table>
+                    <table class="tabla"><thead><tr><th style="width:15%;">Litros.</th><th style="width:45%;">Descripcion</th><th style="width:20%;">P. Unitario</th><th style="width:20%; text-align:right;">Importe</th></tr></thead>
+                    <tbody>${filasHTML}<tr><td style="border:none;"></td><td style="border:none;"></td><td style="text-align:right; font-weight:bold; padding:10px;">Total:</td><td style="text-align:right; font-weight:bold; border:1px solid black; padding:10px;">$${parseFloat(totalG).toFixed(2)}</td></tr></tbody></table>
+                </div>
+                <script>setTimeout(()=>{ html2pdf().set({margin:[0.5,0.5,0.5,0.5], filename:'Pedido_${numeroPedido}.pdf', image:{type:'jpeg',quality:0.98}, html2canvas:{scale:2}, jsPDF:{format:'letter',orientation:'portrait'} }).from(document.getElementById('boleta')).save().then(()=>window.close()); },500);<\/script></body></html>
+            `);
+            ventana.document.close();
+        }
+
+        async function buscarPedidoPorNumero() {
+            let num = document.getElementById('input-buscar').value.trim(); if (!num) return;
+            num = String(num).padStart(3, '0');
+            try {
+                const s = await db.collection("pedidos").where("numeroPedido", "==", num).limit(1).get();
+                if (s.empty) { alert("No encontrado"); return; }
+                const d = s.docs[0]; idDocumentoFirebaseAEditar = d.id; esModoEdicion = true;
+                document.getElementById('banner-edicion').style.display = 'block';
+                document.getElementById('btn-guardar-cloud').innerText = "Actualizar en Nube";
+                document.getElementById('input-cliente').value = d.data().cliente;
+                document.getElementById('input-transportista').value = d.data().transportista || "";
+                document.getElementById('input-doc').value = d.data().numeroPedido;
+                document.getElementById('input-fecha').value = d.data().fecha;
+                document.getElementById('lista-productos').innerHTML = "";
+                d.data().productos.forEach(p => agregarFila(p.litros, p.descripcion, p.precioUnitario));
+            } catch (e) { console.error(e); }
+        }
+
+        function cancelarModificacion() {
+            esModoEdicion = false; idDocumentoFirebaseAEditar = null;
+            document.getElementById('banner-edicion').style.display = 'none';
+            document.getElementById('input-buscar').value = ""; document.getElementById('form-pedido').reset();
+            document.getElementById('lista-productos').innerHTML = ""; agregarFila("", "", ""); agregarFila("", "", "");
+            obtenerProximoNumeroPedidoCloud();
+        }
+
+        async function procesarGuardadoCloud() {
+            const c = document.getElementById('input-cliente').value.trim(); if (!c) return;
+            const prods = obtenerArregloProductosActuales(); if (prods.length === 0) return;
+            const datos = { numeroPedido: document.getElementById('input-doc').value, cliente: c, transportista: document.getElementById('input-transportista').value.trim(), fecha: document.getElementById('input-fecha').value, productos: prods, total: parseFloat(document.getElementById('total-formulario').innerText), ultimaModificacion: firebase.firestore.FieldValue.serverTimestamp() };
+            try {
+                if (esModoEdicion) { await db.collection("pedidos").doc(idDocumentoFirebaseAEditar).update(datos); alert("Actualizado"); }
+                else { await db.collection("pedidos").add({ ...datos, fechaRegistro: firebase.firestore.FieldValue.serverTimestamp() }); alert("Guardado"); }
+                cancelarModificacion();
+            } catch (e) { console.error(e); }
+        }
+    </script>
+</body>
+</html>
